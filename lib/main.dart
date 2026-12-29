@@ -265,13 +265,27 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Text(
-                          'Connect to Joystick Server',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
+                        Row(
+                          children: [
+                            const SizedBox(width: 40),
+                            const Expanded(
+                              child: Text(
+                                'Connect to Joystick Server',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Close',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.close, size: 20),
+                              onPressed: () =>
+                                  setState(() => _overlayVisible = false),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 14),
                         Row(
