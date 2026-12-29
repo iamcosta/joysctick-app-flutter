@@ -1,0 +1,421 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+
+import 'services/gamepad_service.dart';
+import 'services/udp_client.dart';
+import 'widgets/mjpeg_stream_view.dart';
+import 'widgets/virtual_gamepad.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setPreferredOrientations([
+    DeviceOrientation.landscapeLeft,
+    DeviceOrientation.landscapeRight,
+  ]);
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  runApp(const JoystickApp());
+}
+
+class JoystickApp extends StatelessWidget {
+  const JoystickApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Joystick App',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.dark().copyWith(
+        scaffoldBackgroundColor: const Color(0xFF0D0D12),
+        colorScheme: const ColorScheme.dark(
+          primary: Color(0xFF8B5CF6),
+          secondary: Color(0xFF22C55E),
+          surface: Color(0xFF16161F),
+        ),
+      ),
+      home: const JoystickHomePage(),
+    );
+  }
+}
+
+class JoystickHomePage extends StatefulWidget {
+  const JoystickHomePage({super.key});
+
+  @override
+  State<JoystickHomePage> createState() => _JoystickHomePageState();
+}
+
+class _JoystickHomePageState extends State<JoystickHomePage> {
+  final UdpJoystickClient _client = UdpJoystickClient();
+  late final GamepadService _gamepadService = GamepadService(client: _client);
+  final TextEditingController _ipController =
+      TextEditingController(text: '192.168.1.1');
+  final TextEditingController _udpPortController =
+      TextEditingController(text: '65432');
+  final TextEditingController _streamPortController =
+      TextEditingController(text: '8765');
+
+  bool _connected = false;
+  bool _overlayVisible = true;
+  bool _streamEnabled = true;
+  bool _controlsVisible = true;
+  double _controlsOpacity = 0.78;
+  String _statusText = '';
+  Color _statusColor = const Color(0xFF94A3B8);
+
+  String get _streamUrl =>
+      'http://${_ipController.text.trim()}:${_streamPortController.text.trim()}/stream';
+
+  @override
+  void initState() {
+    super.initState();
+    _gamepadService.start();
+    _initDefaultIp();
+  }
+
+  Future<void> _initDefaultIp() async {
+    final ip = await UdpJoystickClient.detectLocalIp();
+    if (!mounted) return;
+    setState(() => _ipController.text = ip);
+  }
+
+  @override
+  void dispose() {
+    _gamepadService.dispose();
+    _client.disconnect();
+    _ipController.dispose();
+    _udpPortController.dispose();
+    _streamPortController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _toggleConnection() async {
+    if (_connected) {
+      _client.disconnect();
+      setState(() {
+        _connected = false;
+        _statusText = 'Disconnected';
+        _statusColor = const Color(0xFF94A3B8);
+        _overlayVisible = true;
+      });
+      return;
+    }
+
+    final host = _ipController.text.trim();
+    final udpPort = int.tryParse(_udpPortController.text.trim());
+    final streamPort = int.tryParse(_streamPortController.text.trim());
+
+    if (host.isEmpty) {
+      _showStatus('IP address cannot be empty.', const Color(0xFFFF6161));
+      return;
+    }
+    if (udpPort == null || udpPort < 1 || udpPort > 65535) {
+      _showStatus('UDP port must be 1–65535.', const Color(0xFFFF6161));
+      return;
+    }
+    if (_streamEnabled &&
+        (streamPort == null || streamPort < 1 || streamPort > 65535)) {
+      _showStatus('Stream port must be 1–65535.', const Color(0xFFFF6161));
+      return;
+    }
+
+    _showStatus('Connecting...', const Color(0xFFFFD94D));
+    final ok = await _client.connect(host, udpPort);
+    if (!mounted) return;
+
+    if (ok) {
+      setState(() {
+        _connected = true;
+        _overlayVisible = false;
+        _statusText = 'Connected $host:$udpPort';
+        _statusColor = const Color(0xFF61FF8C);
+      });
+    } else {
+      _showStatus('Failed to bind UDP socket. Check IP/port.',
+          const Color(0xFFFF6161));
+    }
+  }
+
+  void _showStatus(String msg, Color color) {
+    setState(() {
+      _statusText = msg;
+      _statusColor = color;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // PC screen stream background
+          if (_connected && _streamEnabled)
+            MjpegStreamView(url: _streamUrl, fit: BoxFit.contain)
+          else
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  colors: [Color(0xFF1A1628), Color(0xFF0D0D12)],
+                  radius: 1.0,
+                ),
+              ),
+              child: Center(
+                child: Text(
+                  'Connect to PC to start joystick & screen stream',
+                  style: TextStyle(color: Color(0xFF475569), fontSize: 14),
+                ),
+              ),
+            ),
+
+          // Virtual gamepad overlay
+          if (_controlsVisible)
+            VirtualGamepadOverlay(
+              client: _client,
+              opacity: _controlsOpacity,
+            ),
+
+          // Top bar (status pill + quick controls)
+          Positioned(
+            top: 8,
+            left: 14,
+            right: 14,
+            child: Row(
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xCC16161F),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFF2A2A3D)),
+                  ),
+                  child: Text(
+                    _connected
+                        ? '${_client.host} : ${_client.port}'
+                        : 'Not connected',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _connected
+                          ? const Color(0xFF4DFF99)
+                          : const Color(0xFF7385AD),
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                if (_connected) ...[
+                  IconButton(
+                    tooltip: 'Toggle controls',
+                    style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xCC16161F)),
+                    icon: Icon(
+                      _controlsVisible
+                          ? Icons.gamepad
+                          : Icons.gamepad_outlined,
+                      size: 18,
+                    ),
+                    onPressed: () =>
+                        setState(() => _controlsVisible = !_controlsVisible),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: 'Toggle PC stream',
+                    style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xCC16161F)),
+                    icon: Icon(
+                      _streamEnabled ? Icons.tv : Icons.tv_off,
+                      size: 18,
+                    ),
+                    onPressed: () =>
+                        setState(() => _streamEnabled = !_streamEnabled),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                IconButton(
+                  tooltip: 'Settings',
+                  style: IconButton.styleFrom(
+                      backgroundColor: const Color(0xCC16161F)),
+                  icon: Icon(
+                    _overlayVisible ? Icons.close : Icons.settings,
+                    size: 18,
+                  ),
+                  onPressed: () =>
+                      setState(() => _overlayVisible = !_overlayVisible),
+                ),
+              ],
+            ),
+          ),
+
+          // Connection settings overlay
+          if (_overlayVisible)
+            ColoredBox(
+              color: const Color(0xB80A0A10),
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF16161F),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFF2A2A3D)),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          'Connect to Joystick Server',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: _labeledField(
+                                label: 'PC IP ADDRESS',
+                                controller: _ipController,
+                                enabled: !_connected,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: _labeledField(
+                                label: 'UDP PORT',
+                                controller: _udpPortController,
+                                enabled: !_connected,
+                                numeric: true,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: _labeledField(
+                                label: 'STREAM PORT',
+                                controller: _streamPortController,
+                                enabled: !_connected,
+                                numeric: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                dense: true,
+                                title: const Text(
+                                  'Enable PC screen stream (MJPEG)',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                                value: _streamEnabled,
+                                onChanged: (v) =>
+                                    setState(() => _streamEnabled = v),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          children: [
+                            const Text(
+                              'Controls opacity',
+                              style: TextStyle(
+                                  fontSize: 11, color: Color(0xFF94A3B8)),
+                            ),
+                            Expanded(
+                              child: Slider(
+                                value: _controlsOpacity,
+                                min: 0.25,
+                                max: 1.0,
+                                onChanged: (v) =>
+                                    setState(() => _controlsOpacity = v),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_statusText.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            _statusText,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12, color: _statusColor),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _connected
+                                ? const Color(0xFFDC2626)
+                                : const Color(0xFF16A34A),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: _toggleConnection,
+                          child: Text(
+                            _connected ? 'DISCONNECT' : 'CONNECT',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _labeledField({
+    required String label,
+    required TextEditingController controller,
+    required bool enabled,
+    bool numeric = false,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF94A3B8),
+          ),
+        ),
+        const SizedBox(height: 4),
+        TextField(
+          controller: controller,
+          enabled: enabled,
+          keyboardType:
+              numeric ? TextInputType.number : TextInputType.url,
+          style: const TextStyle(fontSize: 13),
+          decoration: InputDecoration(
+            isDense: true,
+            filled: true,
+            fillColor: const Color(0xFF0A0A10),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: const BorderSide(color: Color(0xFF2A2A3D)),
+            ),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          ),
+        ),
+      ],
+    );
+  }
+}
