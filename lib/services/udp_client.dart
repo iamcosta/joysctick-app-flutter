@@ -17,10 +17,12 @@ class UdpJoystickClient {
   RawDatagramSocket? _socket;
   InternetAddress? _destAddress;
   int _destPort = 0;
+  int _packetsSent = 0;
 
   bool get isConnected => _socket != null && _destAddress != null;
   String get host => _destAddress?.address ?? '';
   int get port => _destPort;
+  int get packetsSent => _packetsSent;
 
   Future<bool> connect(String host, int port) async {
     disconnect();
@@ -42,6 +44,7 @@ class UdpJoystickClient {
     _socket = null;
     _destAddress = null;
     _destPort = 0;
+    _packetsSent = 0;
   }
 
   void sendRaw(String message) {
@@ -49,6 +52,7 @@ class UdpJoystickClient {
     final address = _destAddress;
     if (socket == null || address == null) return;
     socket.send(utf8.encode(message), address, _destPort);
+    _packetsSent++;
   }
 
   void sendButton(int code, bool pressed) {

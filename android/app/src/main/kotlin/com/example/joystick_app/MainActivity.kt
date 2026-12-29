@@ -1,5 +1,7 @@
 package com.example.joystick_app
 
+import android.content.Context
+import android.os.BatteryManager
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -9,11 +11,23 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val channelName = "com.example.joystick_app/gamepad"
+    private val batteryChannelName = "com.example.joystick_app/battery"
     private var channel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, batteryChannelName)
+            .setMethodCallHandler { call, result ->
+                if (call.method == "getBatteryInfo") {
+                    val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+                    val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                    val charging = bm.isCharging
+                    result.success(mapOf("level" to level, "charging" to charging))
+                } else {
+                    result.notImplemented()
+                }
+            }
     }
 
     private fun isGamepadSource(source: Int): Boolean {

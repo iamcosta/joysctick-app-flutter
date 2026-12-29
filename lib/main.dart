@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -47,20 +49,38 @@ class JoystickHomePage extends StatefulWidget {
 class _JoystickHomePageState extends State<JoystickHomePage> {
   final UdpJoystickClient _client = UdpJoystickClient();
   late final GamepadService _gamepadService = GamepadService(client: _client);
-  final TextEditingController _ipController =
-      TextEditingController(text: '192.168.1.1');
-  final TextEditingController _udpPortController =
-      TextEditingController(text: '65432');
-  final TextEditingController _streamPortController =
-      TextEditingController(text: '8765');
+  final TextEditingController _ipController = TextEditingController(
+    text: '192.168.1.1',
+  );
+  final TextEditingController _udpPortController = TextEditingController(
+    text: '65432',
+  );
+  final TextEditingController _streamPortController = TextEditingController(
+    text: '8765',
+  );
 
   bool _connected = false;
   bool _overlayVisible = true;
   bool _streamEnabled = true;
   bool _controlsVisible = true;
+  bool _showIpPort = true;
+  bool _showFps = true;
+  bool _showConnection = true;
+  bool _showBattery = true;
   double _controlsOpacity = 0.78;
+  double _streamFps = 0;
+  bool _streamActive = false;
+  int _udpPps = 0;
+  int _lastPacketsSent = 0;
+  int? _batteryLevel;
+  bool _batteryCharging = false;
+  int _metricsTick = 0;
+  Timer? _metricsTimer;
   String _statusText = '';
   Color _statusColor = const Color(0xFF94A3B8);
+
+  static const MethodChannel _batteryChannel =
+      MethodChannel('com.example.joystick_app/battery');
 
   String get _streamUrl =>
       'http://${_ipController.text.trim()}:${_streamPortController.text.trim()}/stream';
@@ -70,6 +90,41 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
     super.initState();
     _gamepadService.start();
     _initDefaultIp();
+    _refreshBattery();
+    _metricsTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final sent = _client.packetsSent;
+      final delta = sent >= _lastPacketsSent ? sent - _lastPacketsSent : sent;
+      _lastPacketsSent = sent;
+      if (_udpPps != delta) {
+        setState(() => _udpPps = delta);
+      }
+      _metricsTick++;
+      if (_metricsTick % 30 == 0) {
+        _refreshBattery();
+      }
+    });
+  }
+
+  Future<void> _refreshBattery() async {
+    try {
+      final info = await _batteryChannel.invokeMapMethod<String, dynamic>(
+        'getBatteryInfo',
+      );
+      if (!mounted || info == null) return;
+      final level = info['level'] as int?;
+      final charging = info['charging'] as bool? ?? false;
+      if (level != null && level >= 0 && level <= 100) {
+        if (level != _batteryLevel || charging != _batteryCharging) {
+          setState(() {
+            _batteryLevel = level;
+            _batteryCharging = charging;
+          });
+        }
+      }
+    } catch (_) {
+      // Ignore on platforms without battery channel.
+    }
   }
 
   Future<void> _initDefaultIp() async {
@@ -80,6 +135,7 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
 
   @override
   void dispose() {
+    _metricsTimer?.cancel();
     _gamepadService.dispose();
     _client.disconnect();
     _ipController.dispose();
@@ -93,6 +149,10 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
       _client.disconnect();
       setState(() {
         _connected = false;
+        _streamActive = false;
+        _streamFps = 0;
+        _udpPps = 0;
+        _lastPacketsSent = 0;
         _statusText = 'Disconnected';
         _statusColor = const Color(0xFF94A3B8);
         _overlayVisible = true;
@@ -130,8 +190,10 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
         _statusColor = const Color(0xFF61FF8C);
       });
     } else {
-      _showStatus('Failed to bind UDP socket. Check IP/port.',
-          const Color(0xFFFF6161));
+      _showStatus(
+        'Failed to bind UDP socket. Check IP/port.',
+        const Color(0xFFFF6161),
+      );
     }
   }
 
@@ -150,7 +212,18 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
         children: [
           // PC screen stream background
           if (_connected && _streamEnabled)
-            MjpegStreamView(url: _streamUrl, fit: BoxFit.contain)
+            MjpegStreamView(
+              url: _streamUrl,
+              fit: BoxFit.contain,
+              onFpsChanged: (fps) {
+                if (!mounted) return;
+                setState(() => _streamFps = fps);
+              },
+              onStatusChanged: (active) {
+                if (!mounted) return;
+                setState(() => _streamActive = active);
+              },
+            )
           else
             const DecoratedBox(
               decoration: BoxDecoration(
@@ -169,9 +242,11 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
 
           // Virtual gamepad overlay
           if (_controlsVisible)
-            VirtualGamepadOverlay(
-              client: _client,
-              opacity: _controlsOpacity,
+            RepaintBoundary(
+              child: VirtualGamepadOverlay(
+                client: _client,
+                opacity: _controlsOpacity,
+              ),
             ),
 
           // Top bar (status pill + quick controls)
@@ -181,37 +256,81 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
             right: 14,
             child: Row(
               children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: const Color(0xCC16161F),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: const Color(0xFF2A2A3D)),
-                  ),
-                  child: Text(
-                    _connected
-                        ? '${_client.host} : ${_client.port}'
-                        : 'Not connected',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: _connected
-                          ? const Color(0xFF4DFF99)
-                          : const Color(0xFF7385AD),
+                if (_showIpPort) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xCC16161F),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xFF2A2A3D)),
+                    ),
+                    child: Text(
+                      _connected
+                          ? '${_client.host} : ${_client.port}'
+                          : 'Not connected',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: _connected
+                            ? const Color(0xFF4DFF99)
+                            : const Color(0xFF7385AD),
+                      ),
                     ),
                   ),
-                ),
+                  const SizedBox(width: 6),
+                ],
+                if (_showConnection) ...[
+                  _metricPill(
+                    icon: _connected ? Icons.wifi : Icons.wifi_off,
+                    label: _connected
+                        ? '${_streamActive && _streamEnabled ? "ON" : "UDP"} · $_udpPps pps'
+                        : 'OFF',
+                    color: _connected
+                        ? (_streamActive && _streamEnabled
+                              ? const Color(0xFF4DFF99)
+                              : const Color(0xFFFFD94D))
+                        : const Color(0xFF7385AD),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                if (_showFps && _connected && _streamEnabled) ...[
+                  _metricPill(
+                    icon: Icons.speed,
+                    label: _streamActive
+                        ? '${_streamFps.round()} FPS'
+                        : '-- FPS',
+                    color: _streamActive
+                        ? const Color(0xFF38BDF8)
+                        : const Color(0xFF7385AD),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                if (_showBattery && _batteryLevel != null)
+                  _metricPill(
+                    icon: _batteryCharging
+                        ? Icons.battery_charging_full
+                        : (_batteryLevel! <= 20
+                              ? Icons.battery_alert
+                              : Icons.battery_std),
+                    label: '$_batteryLevel%',
+                    color: _batteryCharging
+                        ? const Color(0xFF4DFF99)
+                        : (_batteryLevel! <= 20
+                              ? const Color(0xFFFF6161)
+                              : const Color(0xFFE2E8F0)),
+                  ),
                 const Spacer(),
                 if (_connected) ...[
                   IconButton(
                     tooltip: 'Toggle controls',
                     style: IconButton.styleFrom(
-                        backgroundColor: const Color(0xCC16161F)),
+                      backgroundColor: const Color(0xCC16161F),
+                    ),
                     icon: Icon(
-                      _controlsVisible
-                          ? Icons.gamepad
-                          : Icons.gamepad_outlined,
+                      _controlsVisible ? Icons.gamepad : Icons.gamepad_outlined,
                       size: 18,
                     ),
                     onPressed: () =>
@@ -221,7 +340,8 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                   IconButton(
                     tooltip: 'Toggle PC stream',
                     style: IconButton.styleFrom(
-                        backgroundColor: const Color(0xCC16161F)),
+                      backgroundColor: const Color(0xCC16161F),
+                    ),
                     icon: Icon(
                       _streamEnabled ? Icons.tv : Icons.tv_off,
                       size: 18,
@@ -234,7 +354,8 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                 IconButton(
                   tooltip: 'Settings',
                   style: IconButton.styleFrom(
-                      backgroundColor: const Color(0xCC16161F)),
+                    backgroundColor: const Color(0xCC16161F),
+                  ),
                   icon: Icon(
                     _overlayVisible ? Icons.close : Icons.settings,
                     size: 18,
@@ -343,7 +464,9 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                             const Text(
                               'Controls opacity',
                               style: TextStyle(
-                                  fontSize: 11, color: Color(0xFF94A3B8)),
+                                fontSize: 11,
+                                color: Color(0xFF94A3B8),
+                              ),
                             ),
                             Expanded(
                               child: Slider(
@@ -353,6 +476,61 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                                 onChanged: (v) =>
                                     setState(() => _controlsOpacity = v),
                               ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'OVERLAY METRICS',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF94A3B8),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            FilterChip(
+                              label: const Text(
+                                'IP:Port',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                              selected: _showIpPort,
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (v) =>
+                                  setState(() => _showIpPort = v),
+                            ),
+                            FilterChip(
+                              label: const Text(
+                                'FPS',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                              selected: _showFps,
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (v) => setState(() => _showFps = v),
+                            ),
+                            FilterChip(
+                              label: const Text(
+                                'Connection',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                              selected: _showConnection,
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (v) =>
+                                  setState(() => _showConnection = v),
+                            ),
+                            FilterChip(
+                              label: const Text(
+                                'Battery',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                              selected: _showBattery,
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (v) =>
+                                  setState(() => _showBattery = v),
                             ),
                           ],
                         ),
@@ -393,6 +571,36 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
     );
   }
 
+  Widget _metricPill({
+    required IconData icon,
+    required String label,
+    required Color color,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: const Color(0xCC16161F),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFF2A2A3D)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _labeledField({
     required String label,
     required TextEditingController controller,
@@ -414,8 +622,7 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
         TextField(
           controller: controller,
           enabled: enabled,
-          keyboardType:
-              numeric ? TextInputType.number : TextInputType.url,
+          keyboardType: numeric ? TextInputType.number : TextInputType.url,
           style: const TextStyle(fontSize: 13),
           decoration: InputDecoration(
             isDense: true,
@@ -425,8 +632,10 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
               borderRadius: BorderRadius.circular(8),
               borderSide: const BorderSide(color: Color(0xFF2A2A3D)),
             ),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 10,
+            ),
           ),
         ),
       ],
