@@ -71,9 +71,9 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
   bool _showConnection = true;
   bool _showBattery = true;
   double _controlsOpacity = 0.78;
-  double _streamFps = 0;
+  final ValueNotifier<double> _streamFps = ValueNotifier(0);
   bool _streamActive = false;
-  int _udpPps = 0;
+  final ValueNotifier<int> _udpPps = ValueNotifier(0);
   int _lastPacketsSent = 0;
   int? _batteryLevel;
   bool _batteryCharging = false;
@@ -101,8 +101,8 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
       final sent = _client.packetsSent;
       final delta = sent >= _lastPacketsSent ? sent - _lastPacketsSent : sent;
       _lastPacketsSent = sent;
-      if (_udpPps != delta) {
-        setState(() => _udpPps = delta);
+      if (_udpPps.value != delta) {
+        _udpPps.value = delta;
       }
       _metricsTick++;
       if (_metricsTick % 30 == 0) {
@@ -205,6 +205,8 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
   @override
   void dispose() {
     _metricsTimer?.cancel();
+    _streamFps.dispose();
+    _udpPps.dispose();
     _gamepadService.dispose();
     _client.disconnect();
     _ipController.dispose();
@@ -219,8 +221,8 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
       setState(() {
         _connected = false;
         _streamActive = false;
-        _streamFps = 0;
-        _udpPps = 0;
+        _streamFps.value = 0;
+        _udpPps.value = 0;
         _lastPacketsSent = 0;
         _statusText = 'Disconnected';
         _statusColor = const Color(0xFF94A3B8);
@@ -289,7 +291,7 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
               fit: BoxFit.contain,
               onFpsChanged: (fps) {
                 if (!mounted) return;
-                setState(() => _streamFps = fps);
+                _streamFps.value = fps;
               },
               onStatusChanged: (active) {
                 if (!mounted) return;
@@ -355,28 +357,34 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                   const SizedBox(width: 6),
                 ],
                 if (_showConnection) ...[
-                  _metricPill(
-                    icon: _connected ? Icons.wifi : Icons.wifi_off,
-                    label: _connected
-                        ? '${_streamActive && _streamEnabled ? "ON" : "UDP"} · $_udpPps pps'
-                        : 'OFF',
-                    color: _connected
-                        ? (_streamActive && _streamEnabled
-                              ? const Color(0xFF4DFF99)
-                              : const Color(0xFFFFD94D))
-                        : const Color(0xFF7385AD),
+                  ValueListenableBuilder<int>(
+                    valueListenable: _udpPps,
+                    builder: (_, pps, __) => _metricPill(
+                      icon: _connected ? Icons.wifi : Icons.wifi_off,
+                      label: _connected
+                          ? '${_streamActive && _streamEnabled ? "ON" : "UDP"} · $pps pps'
+                          : 'OFF',
+                      color: _connected
+                          ? (_streamActive && _streamEnabled
+                                ? const Color(0xFF4DFF99)
+                                : const Color(0xFFFFD94D))
+                          : const Color(0xFF7385AD),
+                    ),
                   ),
                   const SizedBox(width: 6),
                 ],
                 if (_showFps && _connected && _streamEnabled) ...[
-                  _metricPill(
-                    icon: Icons.speed,
-                    label: _streamActive
-                        ? '${_streamFps.round()} FPS'
-                        : '-- FPS',
-                    color: _streamActive
-                        ? const Color(0xFF38BDF8)
-                        : const Color(0xFF7385AD),
+                  ValueListenableBuilder<double>(
+                    valueListenable: _streamFps,
+                    builder: (_, fps, __) => _metricPill(
+                      icon: Icons.speed,
+                      label: _streamActive
+                          ? '${fps.round()} FPS'
+                          : '-- FPS',
+                      color: _streamActive
+                          ? const Color(0xFF38BDF8)
+                          : const Color(0xFF7385AD),
+                    ),
                   ),
                   const SizedBox(width: 6),
                 ],

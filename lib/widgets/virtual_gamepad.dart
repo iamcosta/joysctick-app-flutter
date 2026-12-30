@@ -15,16 +15,16 @@ class VirtualGamepadOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Opacity(
-      opacity: opacity,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        child: Stack(
-          children: [
-            // Top shoulders & triggers
-            Positioned(
-              top: 38,
-              left: 0,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      child: Stack(
+        children: [
+          // Top shoulders & triggers
+          Positioned(
+            top: 38,
+            left: 0,
+            child: Opacity(
+              opacity: opacity,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -44,9 +44,12 @@ class VirtualGamepadOverlay extends StatelessWidget {
                 ],
               ),
             ),
-            Positioned(
-              top: 38,
-              right: 0,
+          ),
+          Positioned(
+            top: 38,
+            right: 0,
+            child: Opacity(
+              opacity: opacity,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -66,11 +69,14 @@ class VirtualGamepadOverlay extends StatelessWidget {
                 ],
               ),
             ),
+          ),
 
-            // Left stick & D-pad
-            Positioned(
-              left: 10,
-              bottom: 10,
+          // Left stick & D-pad
+          Positioned(
+            left: 10,
+            bottom: 10,
+            child: Opacity(
+              opacity: opacity,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -99,13 +105,16 @@ class VirtualGamepadOverlay extends StatelessWidget {
                 ],
               ),
             ),
+          ),
 
-            // Center View / Menu buttons
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 18,
-              child: Center(
+          // Center View / Menu buttons
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 18,
+            child: Center(
+              child: Opacity(
+                opacity: opacity,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -126,11 +135,14 @@ class VirtualGamepadOverlay extends StatelessWidget {
                 ),
               ),
             ),
+          ),
 
-            // Right stick & ABXY cluster
-            Positioned(
-              right: 10,
-              bottom: 10,
+          // Right stick & ABXY cluster
+          Positioned(
+            right: 10,
+            bottom: 10,
+            child: Opacity(
+              opacity: opacity,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -156,8 +168,8 @@ class VirtualGamepadOverlay extends StatelessWidget {
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
