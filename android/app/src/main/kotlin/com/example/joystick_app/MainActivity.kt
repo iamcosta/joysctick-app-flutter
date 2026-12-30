@@ -12,6 +12,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val channelName = "com.example.joystick_app/gamepad"
     private val batteryChannelName = "com.example.joystick_app/battery"
+    private val prefsChannelName = "com.example.joystick_app/prefs"
     private var channel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -26,6 +27,19 @@ class MainActivity : FlutterActivity() {
                     result.success(mapOf("level" to level, "charging" to charging))
                 } else {
                     result.notImplemented()
+                }
+            }
+        val prefs = getSharedPreferences("joystick_app_prefs", Context.MODE_PRIVATE)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, prefsChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "load" -> result.success(prefs.getString("config", null))
+                    "save" -> {
+                        val json = call.argument<String>("json")
+                        prefs.edit().putString("config", json).apply()
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
                 }
             }
     }

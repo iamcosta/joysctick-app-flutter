@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -81,6 +82,8 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
 
   static const MethodChannel _batteryChannel =
       MethodChannel('com.example.joystick_app/battery');
+  static const MethodChannel _prefsChannel =
+      MethodChannel('com.example.joystick_app/prefs');
 
   String get _streamUrl =>
       'http://${_ipController.text.trim()}:${_streamPortController.text.trim()}/stream';
@@ -89,7 +92,7 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
   void initState() {
     super.initState();
     _gamepadService.start();
-    _initDefaultIp();
+    _loadPrefsAndInitIp();
     _refreshBattery();
     _metricsTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
@@ -124,6 +127,64 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
       }
     } catch (_) {
       // Ignore on platforms without battery channel.
+    }
+  }
+
+  Future<void> _loadPrefsAndInitIp() async {
+    bool hasSavedIp = false;
+    try {
+      final raw = await _prefsChannel.invokeMethod<String>('load');
+      if (raw != null && raw.isNotEmpty && mounted) {
+        final map = jsonDecode(raw) as Map<String, dynamic>;
+        final savedIp = map['ip'] as String?;
+        if (savedIp != null && savedIp.isNotEmpty) {
+          _ipController.text = savedIp;
+          hasSavedIp = true;
+        }
+        final savedUdp = map['udpPort'] as String?;
+        if (savedUdp != null && savedUdp.isNotEmpty) {
+          _udpPortController.text = savedUdp;
+        }
+        final savedStream = map['streamPort'] as String?;
+        if (savedStream != null && savedStream.isNotEmpty) {
+          _streamPortController.text = savedStream;
+        }
+        setState(() {
+          _streamEnabled = map['streamEnabled'] as bool? ?? _streamEnabled;
+          _controlsVisible = map['controlsVisible'] as bool? ?? _controlsVisible;
+          _controlsOpacity =
+              (map['controlsOpacity'] as num?)?.toDouble() ?? _controlsOpacity;
+          _showIpPort = map['showIpPort'] as bool? ?? _showIpPort;
+          _showFps = map['showFps'] as bool? ?? _showFps;
+          _showConnection = map['showConnection'] as bool? ?? _showConnection;
+          _showBattery = map['showBattery'] as bool? ?? _showBattery;
+        });
+      }
+    } catch (_) {
+      // Ignore on platforms without prefs channel.
+    }
+    if (!hasSavedIp) {
+      await _initDefaultIp();
+    }
+  }
+
+  Future<void> _savePrefs() async {
+    try {
+      final json = jsonEncode({
+        'ip': _ipController.text.trim(),
+        'udpPort': _udpPortController.text.trim(),
+        'streamPort': _streamPortController.text.trim(),
+        'streamEnabled': _streamEnabled,
+        'controlsVisible': _controlsVisible,
+        'controlsOpacity': _controlsOpacity,
+        'showIpPort': _showIpPort,
+        'showFps': _showFps,
+        'showConnection': _showConnection,
+        'showBattery': _showBattery,
+      });
+      await _prefsChannel.invokeMethod('save', {'json': json});
+    } catch (_) {
+      // Ignore on platforms without prefs channel.
     }
   }
 
@@ -183,6 +244,7 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
     if (!mounted) return;
 
     if (ok) {
+      _savePrefs();
       setState(() {
         _connected = true;
         _overlayVisible = false;
@@ -333,8 +395,10 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                       _controlsVisible ? Icons.gamepad : Icons.gamepad_outlined,
                       size: 18,
                     ),
-                    onPressed: () =>
-                        setState(() => _controlsVisible = !_controlsVisible),
+                    onPressed: () {
+                      setState(() => _controlsVisible = !_controlsVisible);
+                      _savePrefs();
+                    },
                   ),
                   const SizedBox(width: 6),
                   IconButton(
@@ -346,8 +410,10 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                       _streamEnabled ? Icons.tv : Icons.tv_off,
                       size: 18,
                     ),
-                    onPressed: () =>
-                        setState(() => _streamEnabled = !_streamEnabled),
+                    onPressed: () {
+                      setState(() => _streamEnabled = !_streamEnabled);
+                      _savePrefs();
+                    },
                   ),
                   const SizedBox(width: 6),
                 ],
@@ -453,8 +519,10 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                                   style: TextStyle(fontSize: 12),
                                 ),
                                 value: _streamEnabled,
-                                onChanged: (v) =>
-                                    setState(() => _streamEnabled = v),
+                                onChanged: (v) {
+                                  setState(() => _streamEnabled = v);
+                                  _savePrefs();
+                                },
                               ),
                             ),
                           ],
@@ -475,6 +543,7 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                                 max: 1.0,
                                 onChanged: (v) =>
                                     setState(() => _controlsOpacity = v),
+                                onChangeEnd: (_) => _savePrefs(),
                               ),
                             ),
                           ],
@@ -500,8 +569,10 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                               ),
                               selected: _showIpPort,
                               visualDensity: VisualDensity.compact,
-                              onSelected: (v) =>
-                                  setState(() => _showIpPort = v),
+                              onSelected: (v) {
+                                setState(() => _showIpPort = v);
+                                _savePrefs();
+                              },
                             ),
                             FilterChip(
                               label: const Text(
@@ -510,7 +581,10 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                               ),
                               selected: _showFps,
                               visualDensity: VisualDensity.compact,
-                              onSelected: (v) => setState(() => _showFps = v),
+                              onSelected: (v) {
+                                setState(() => _showFps = v);
+                                _savePrefs();
+                              },
                             ),
                             FilterChip(
                               label: const Text(
@@ -519,8 +593,10 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                               ),
                               selected: _showConnection,
                               visualDensity: VisualDensity.compact,
-                              onSelected: (v) =>
-                                  setState(() => _showConnection = v),
+                              onSelected: (v) {
+                                setState(() => _showConnection = v);
+                                _savePrefs();
+                              },
                             ),
                             FilterChip(
                               label: const Text(
@@ -529,8 +605,10 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                               ),
                               selected: _showBattery,
                               visualDensity: VisualDensity.compact,
-                              onSelected: (v) =>
-                                  setState(() => _showBattery = v),
+                              onSelected: (v) {
+                                setState(() => _showBattery = v);
+                                _savePrefs();
+                              },
                             ),
                           ],
                         ),

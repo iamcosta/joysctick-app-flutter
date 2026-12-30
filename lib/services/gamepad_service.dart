@@ -33,6 +33,12 @@ class GamepadService {
 
   int _dpadX = 0;
   int _dpadY = 0;
+  double? _lastLeftX;
+  double? _lastLeftY;
+  double? _lastRightX;
+  double? _lastRightY;
+  double? _lastLt;
+  double? _lastRt;
 
   GamepadService({required this.client});
 
@@ -135,10 +141,24 @@ class GamepadService {
     final hatX = ((args['hatX'] as num?)?.toDouble() ?? 0.0).round();
     final hatY = ((args['hatY'] as num?)?.toDouble() ?? 0.0).round();
 
-    client.sendLeftStick(leftX, leftY);
-    client.sendRightStick(rightX, rightY);
-    client.sendLeftTrigger(lt);
-    client.sendRightTrigger(rt);
+    if (leftX != _lastLeftX || leftY != _lastLeftY) {
+      _lastLeftX = leftX;
+      _lastLeftY = leftY;
+      client.sendLeftStick(leftX, leftY);
+    }
+    if (rightX != _lastRightX || rightY != _lastRightY) {
+      _lastRightX = rightX;
+      _lastRightY = rightY;
+      client.sendRightStick(rightX, rightY);
+    }
+    if (lt != _lastLt) {
+      _lastLt = lt;
+      client.sendLeftTrigger(lt);
+    }
+    if (rt != _lastRt) {
+      _lastRt = rt;
+      client.sendRightTrigger(rt);
+    }
 
     if (hatX != _dpadX || hatY != _dpadY) {
       _dpadX = hatX.clamp(-1, 1);
