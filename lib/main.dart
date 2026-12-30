@@ -40,6 +40,22 @@ class JoystickApp extends StatelessWidget {
   }
 }
 
+class _RadialAction {
+  const _RadialAction({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.active = false,
+    this.highlight = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool active;
+  final bool highlight;
+}
+
 class JoystickHomePage extends StatefulWidget {
   const JoystickHomePage({super.key});
 
@@ -62,6 +78,7 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
 
   bool _connected = false;
   bool _overlayVisible = true;
+  bool _quickMenuOpen = false;
   bool _streamEnabled = true;
   bool _controlsVisible = true;
   bool _mouseMode = false;
@@ -82,10 +99,12 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
   String _statusText = '';
   Color _statusColor = const Color(0xFF94A3B8);
 
-  static const MethodChannel _batteryChannel =
-      MethodChannel('com.example.joystick_app/battery');
-  static const MethodChannel _prefsChannel =
-      MethodChannel('com.example.joystick_app/prefs');
+  static const MethodChannel _batteryChannel = MethodChannel(
+    'com.example.joystick_app/battery',
+  );
+  static const MethodChannel _prefsChannel = MethodChannel(
+    'com.example.joystick_app/prefs',
+  );
 
   String get _streamUrl =>
       'http://${_ipController.text.trim()}:${_streamPortController.text.trim()}/stream';
@@ -153,7 +172,8 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
         }
         setState(() {
           _streamEnabled = map['streamEnabled'] as bool? ?? _streamEnabled;
-          _controlsVisible = map['controlsVisible'] as bool? ?? _controlsVisible;
+          _controlsVisible =
+              map['controlsVisible'] as bool? ?? _controlsVisible;
           _mouseMode = map['mouseMode'] as bool? ?? _mouseMode;
           _mouseSensitivity =
               (map['mouseSensitivity'] as num?)?.toDouble().clamp(1.0, 40.0) ??
@@ -378,9 +398,7 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                     valueListenable: _streamFps,
                     builder: (_, fps, __) => _metricPill(
                       icon: Icons.speed,
-                      label: _streamActive
-                          ? '${fps.round()} FPS'
-                          : '-- FPS',
+                      label: _streamActive ? '${fps.round()} FPS' : '-- FPS',
                       color: _streamActive
                           ? const Color(0xFF38BDF8)
                           : const Color(0xFF7385AD),
@@ -403,71 +421,12 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                               : const Color(0xFFE2E8F0)),
                   ),
                 const Spacer(),
-                if (_connected) ...[
-                  IconButton(
-                    tooltip: _mouseMode ? 'Switch to joystick mode' : 'Switch to mouse mode',
-                    style: IconButton.styleFrom(
-                      backgroundColor: _mouseMode
-                          ? const Color(0xCC6D28D9)
-                          : const Color(0xCC16161F),
-                    ),
-                    icon: Icon(
-                      _mouseMode ? Icons.mouse : Icons.sports_esports,
-                      size: 18,
-                    ),
-                    onPressed: () {
-                      setState(() => _mouseMode = !_mouseMode);
-                      _client.sendMode(_mouseMode ? 'mouse' : 'joystick');
-                      _savePrefs();
-                    },
-                  ),
-                  const SizedBox(width: 6),
-                  IconButton(
-                    tooltip: 'Toggle controls',
-                    style: IconButton.styleFrom(
-                      backgroundColor: const Color(0xCC16161F),
-                    ),
-                    icon: Icon(
-                      _controlsVisible ? Icons.gamepad : Icons.gamepad_outlined,
-                      size: 18,
-                    ),
-                    onPressed: () {
-                      setState(() => _controlsVisible = !_controlsVisible);
-                      _savePrefs();
-                    },
-                  ),
-                  const SizedBox(width: 6),
-                  IconButton(
-                    tooltip: 'Toggle PC stream',
-                    style: IconButton.styleFrom(
-                      backgroundColor: const Color(0xCC16161F),
-                    ),
-                    icon: Icon(
-                      _streamEnabled ? Icons.tv : Icons.tv_off,
-                      size: 18,
-                    ),
-                    onPressed: () {
-                      setState(() => _streamEnabled = !_streamEnabled);
-                      _savePrefs();
-                    },
-                  ),
-                  const SizedBox(width: 6),
-                ],
-                IconButton(
-                  tooltip: 'Settings',
-                  style: IconButton.styleFrom(
-                    backgroundColor: const Color(0xCC16161F),
-                  ),
-                  icon: Icon(
-                    _overlayVisible ? Icons.close : Icons.settings,
-                    size: 18,
-                  ),
-                  onPressed: () =>
-                      setState(() => _overlayVisible = !_overlayVisible),
-                ),
               ],
             ),
           ),
+
+          // Radial quick-action menu (top-right corner)
+          _buildRadialMenu(),
 
           // Connection settings overlay
           if (_overlayVisible)
@@ -577,7 +536,9 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                                 onChanged: (v) {
                                   setState(() => _mouseMode = v);
                                   if (_connected) {
-                                    _client.sendMode(_mouseMode ? 'mouse' : 'joystick');
+                                    _client.sendMode(
+                                      _mouseMode ? 'mouse' : 'joystick',
+                                    );
                                   }
                                   _savePrefs();
                                 },
@@ -728,6 +689,138 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRadialMenu() {
+    final actions = <_RadialAction>[
+      _RadialAction(
+        icon: _overlayVisible ? Icons.close : Icons.settings,
+        tooltip: 'Settings',
+        active: _overlayVisible,
+        onTap: () => setState(() {
+          _overlayVisible = !_overlayVisible;
+          _quickMenuOpen = false;
+        }),
+      ),
+      if (_connected) ...[
+        _RadialAction(
+          icon: _streamEnabled ? Icons.tv : Icons.tv_off,
+          tooltip: 'Toggle PC stream',
+          active: _streamEnabled,
+          onTap: () {
+            setState(() => _streamEnabled = !_streamEnabled);
+            _savePrefs();
+          },
+        ),
+        _RadialAction(
+          icon: _controlsVisible ? Icons.gamepad : Icons.gamepad_outlined,
+          tooltip: 'Toggle controls',
+          active: _controlsVisible,
+          onTap: () {
+            setState(() => _controlsVisible = !_controlsVisible);
+            _savePrefs();
+          },
+        ),
+        _RadialAction(
+          icon: _mouseMode ? Icons.mouse : Icons.sports_esports,
+          tooltip: _mouseMode
+              ? 'Switch to joystick mode'
+              : 'Switch to mouse mode',
+          active: _mouseMode,
+          highlight: _mouseMode,
+          onTap: () {
+            setState(() => _mouseMode = !_mouseMode);
+            _client.sendMode(_mouseMode ? 'mouse' : 'joystick');
+            _savePrefs();
+          },
+        ),
+      ],
+    ];
+
+    // Precomputed unit-circle offsets in the bottom-left quadrant (180°..90°)
+    // so actions fan out smoothly in an angle from the top-right corner.
+    final count = actions.length;
+    const radius = 84.0;
+    const anchorTop = 8.0;
+    const anchorRight = 14.0;
+    const btnSize = 40.0;
+
+    return Positioned(
+      top: anchorTop,
+      right: anchorRight,
+      width: radius + btnSize + 12,
+      height: radius + btnSize + 12,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          for (var i = 0; i < count; i++) ...[
+            Builder(
+              builder: (_) {
+                final t = count == 1 ? 0.5 : i / (count - 1);
+                // Angle from 180° (left) to 90° (down)
+                final dx = radius * (1.0 - t) * (1.0 - 0.15 * t);
+                final dy = radius * t * (0.85 + 0.15 * t);
+                final action = actions[i];
+                return AnimatedPositioned(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  top: _quickMenuOpen ? dy : 0,
+                  right: _quickMenuOpen ? dx : 0,
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 180),
+                    opacity: _quickMenuOpen ? 1.0 : 0.0,
+                    child: AnimatedScale(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutBack,
+                      scale: _quickMenuOpen ? 1.0 : 0.4,
+                      child: IgnorePointer(
+                        ignoring: !_quickMenuOpen,
+                        child: IconButton(
+                          tooltip: action.tooltip,
+                          style: IconButton.styleFrom(
+                            backgroundColor: action.highlight
+                                ? const Color(0xEE6D28D9)
+                                : const Color(0xDD16161F),
+                            side: BorderSide(
+                              color: action.highlight
+                                  ? const Color(0xFF8B5CF6)
+                                  : const Color(0xFF2A2A3D),
+                            ),
+                            fixedSize: const Size(btnSize, btnSize),
+                          ),
+                          icon: Icon(action.icon, size: 18),
+                          onPressed: action.onTap,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+          Positioned(
+            top: 0,
+            right: 0,
+            child: IconButton(
+              tooltip: _quickMenuOpen ? 'Close menu' : 'Quick actions',
+              style: IconButton.styleFrom(
+                backgroundColor: _quickMenuOpen
+                    ? const Color(0xEE6D28D9)
+                    : const Color(0xCC16161F),
+                side: const BorderSide(color: Color(0xFF2A2A3D)),
+                fixedSize: const Size(btnSize, btnSize),
+              ),
+              icon: AnimatedRotation(
+                duration: const Duration(milliseconds: 200),
+                turns: _quickMenuOpen ? 0.125 : 0.0,
+                child: Icon(_quickMenuOpen ? Icons.add : Icons.menu, size: 20),
+              ),
+              onPressed: () => setState(() => _quickMenuOpen = !_quickMenuOpen),
+            ),
+          ),
         ],
       ),
     );
