@@ -64,6 +64,8 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
   bool _overlayVisible = true;
   bool _streamEnabled = true;
   bool _controlsVisible = true;
+  bool _mouseMode = false;
+  double _mouseSensitivity = 14.0;
   bool _showIpPort = true;
   bool _showFps = true;
   bool _showConnection = true;
@@ -152,6 +154,10 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
         setState(() {
           _streamEnabled = map['streamEnabled'] as bool? ?? _streamEnabled;
           _controlsVisible = map['controlsVisible'] as bool? ?? _controlsVisible;
+          _mouseMode = map['mouseMode'] as bool? ?? _mouseMode;
+          _mouseSensitivity =
+              (map['mouseSensitivity'] as num?)?.toDouble().clamp(1.0, 40.0) ??
+              _mouseSensitivity;
           _controlsOpacity =
               (map['controlsOpacity'] as num?)?.toDouble() ?? _controlsOpacity;
           _showIpPort = map['showIpPort'] as bool? ?? _showIpPort;
@@ -176,6 +182,8 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
         'streamPort': _streamPortController.text.trim(),
         'streamEnabled': _streamEnabled,
         'controlsVisible': _controlsVisible,
+        'mouseMode': _mouseMode,
+        'mouseSensitivity': _mouseSensitivity,
         'controlsOpacity': _controlsOpacity,
         'showIpPort': _showIpPort,
         'showFps': _showFps,
@@ -245,6 +253,8 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
 
     if (ok) {
       _savePrefs();
+      _client.sendMode(_mouseMode ? 'mouse' : 'joystick');
+      _client.sendMouseSensitivity(_mouseSensitivity);
       setState(() {
         _connected = true;
         _overlayVisible = false;
@@ -386,6 +396,24 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                   ),
                 const Spacer(),
                 if (_connected) ...[
+                  IconButton(
+                    tooltip: _mouseMode ? 'Switch to joystick mode' : 'Switch to mouse mode',
+                    style: IconButton.styleFrom(
+                      backgroundColor: _mouseMode
+                          ? const Color(0xCC6D28D9)
+                          : const Color(0xCC16161F),
+                    ),
+                    icon: Icon(
+                      _mouseMode ? Icons.mouse : Icons.sports_esports,
+                      size: 18,
+                    ),
+                    onPressed: () {
+                      setState(() => _mouseMode = !_mouseMode);
+                      _client.sendMode(_mouseMode ? 'mouse' : 'joystick');
+                      _savePrefs();
+                    },
+                  ),
+                  const SizedBox(width: 6),
                   IconButton(
                     tooltip: 'Toggle controls',
                     style: IconButton.styleFrom(
@@ -529,6 +557,28 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                         ),
                         Row(
                           children: [
+                            Expanded(
+                              child: SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                dense: true,
+                                title: const Text(
+                                  'Mouse mode (left stick: move, right: scroll)',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                                value: _mouseMode,
+                                onChanged: (v) {
+                                  setState(() => _mouseMode = v);
+                                  if (_connected) {
+                                    _client.sendMode(_mouseMode ? 'mouse' : 'joystick');
+                                  }
+                                  _savePrefs();
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          children: [
                             const Text(
                               'Controls opacity',
                               style: TextStyle(
@@ -543,6 +593,32 @@ class _JoystickHomePageState extends State<JoystickHomePage> {
                                 max: 1.0,
                                 onChanged: (v) =>
                                     setState(() => _controlsOpacity = v),
+                                onChangeEnd: (_) => _savePrefs(),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          children: [
+                            Text(
+                              'Mouse sensitivity (${_mouseSensitivity.round()})',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF94A3B8),
+                              ),
+                            ),
+                            Expanded(
+                              child: Slider(
+                                value: _mouseSensitivity,
+                                min: 1.0,
+                                max: 40.0,
+                                divisions: 39,
+                                onChanged: (v) {
+                                  setState(() => _mouseSensitivity = v);
+                                  if (_connected) {
+                                    _client.sendMouseSensitivity(v);
+                                  }
+                                },
                                 onChangeEnd: (_) => _savePrefs(),
                               ),
                             ),

@@ -63,6 +63,14 @@ class UdpJoystickClient {
     sendRaw('AXIS:$code:$value');
   }
 
+  void sendMode(String mode) {
+    sendRaw('MODE:$mode');
+  }
+
+  void sendMouseSensitivity(double sensitivity) {
+    sendRaw('SENS:${sensitivity.clamp(1.0, 40.0).toStringAsFixed(1)}');
+  }
+
   void sendLeftStick(double x, double y) {
     sendAxis(0, (x.clamp(-1.0, 1.0) * 32767).round());
     sendAxis(1, (y.clamp(-1.0, 1.0) * 32767).round());
